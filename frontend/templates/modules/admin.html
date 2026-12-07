@@ -1,0 +1,134 @@
+{% extends "layouts/base.html" %}
+{% block title %}Admin Control Centre{% endblock %}
+{% block page_heading %}Admin Control Centre{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4" id="adminStatusCards"></div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">User & Role Management</h6>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle" id="adminUsersTable">
+          <thead class="table-light"><tr><th>Username</th><th>Email</th><th>Role</th><th>Active</th><th>Last Login</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Recent Processing Errors</h6>
+      <div id="adminErrorsBox" class="small text-muted">Loading...</div>
+    </div>
+  </div>
+</div>
+
+<div class="pp-card p-3 mb-4">
+  <h6 class="fw-bold mb-2">External Data Source Configurations</h6>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle" id="adminSourcesTable">
+      <thead class="table-light"><tr><th>Source</th><th>Category</th><th>Endpoint</th><th>Last Sync</th><th>Enabled</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="pp-card p-3">
+  <h6 class="fw-bold mb-2">Application User Activity Audit Log</h6>
+  <div class="table-responsive">
+    <table id="adminActivityTable" class="table table-sm table-hover w-100">
+      <thead class="table-light"><tr><th>Timestamp</th><th>User</th><th>Action</th><th>Resource</th><th>Details</th><th>IP</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadAdmin() {
+  try {
+    const [sys, usersRes, actRes] = await Promise.all([
+      PortPulse.api("/api/admin/system-status"),
+      PortPulse.api("/api/admin/users"),
+      PortPulse.api("/api/admin/activity"),
+    ]);
+
+    const bd = sys.bigdata || {};
+    document.getElementById("adminStatusCards").innerHTML = `
+      <div class="col-md-3"><div class="pp-card kpi-card"><div class="kpi-label">MySQL 8.0</div><div class="kpi-value fs-5 ${sys.mysql.available ? 'text-success' : 'text-danger'}">${sys.mysql.available ? 'Online' : 'Offline'}</div><div class="kpi-sub">${PortPulse.esc(sys.mysql.detail)}</div></div></div>
+      <div class="col-md-3"><div class="pp-card kpi-card"><div class="kpi-label">Spark Engine</div><div class="kpi-value fs-5">${PortPulse.esc(bd.execution_mode)}</div><div class="kpi-sub">Master: ${PortPulse.esc(bd.spark_master)}</div></div></div>
+      <div class="col-md-3"><div class="pp-card kpi-card"><div class="kpi-label">HDFS Storage</div><div class="kpi-value fs-5">${bd.hdfs && bd.hdfs.available ? 'Connected' : 'Local Parquet'}</div><div class="kpi-sub">${PortPulse.esc(bd.hdfs ? bd.hdfs.detail : '')}</div></div></div>
+      <div class="col-md-3"><div class="pp-card kpi-card"><div class="kpi-label">Apache Hive</div><div class="kpi-value fs-5">${bd.hive && bd.hive.available ? 'Connected' : 'Not Configured'}</div><div class="kpi-sub">${PortPulse.esc(bd.hive ? bd.hive.detail : '')}</div></div></div>
+    `;
+
+    document.querySelector("#adminUsersTable tbody").innerHTML = (usersRes.users || []).map(u => `
+      <tr>
+        <td class="fw-semibold">${PortPulse.esc(u.username)}</td>
+        <td class="small">${PortPulse.esc(u.email)}</td>
+        <td>
+          <select class="form-select form-select-sm" onchange="updateUser(${u.id}, {role: this.value})">
+            <option value="analyst" ${u.role === 'analyst' ? 'selected' : ''}>Analyst</option>
+            <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+          </select>
+        </td>
+        <td>
+          <input type="checkbox" class="form-check-input" ${u.is_active ? 'checked' : ''} onchange="updateUser(${u.id}, {is_active: this.checked})" />
+        </td>
+        <td class="small">${PortPulse.esc(u.last_login || 'Never')}</td>
+      </tr>`).join("");
+
+    const errs = sys.processing_errors || [];
+    document.getElementById("adminErrorsBox").innerHTML = errs.length
+      ? errs.map(e => `<div class="border-bottom py-1"><strong class="text-danger">${PortPulse.esc(e.stage)}</strong>: ${PortPulse.esc(e.message)} <span class="text-muted">(${PortPulse.esc(e.logged_at)})</span></div>`).join("")
+      : `<span class="text-success">No processing errors recorded.</span>`;
+
+    document.querySelector("#adminSourcesTable tbody").innerHTML = (sys.sources || []).map(s => `
+      <tr>
+        <td class="fw-semibold">${PortPulse.esc(s.source_name)}</td>
+        <td class="small">${PortPulse.esc(s.category)}</td>
+        <td class="small text-truncate" style="max-width:260px">${PortPulse.esc(s.api_endpoint || '')}</td>
+        <td class="small">${PortPulse.esc(s.last_synced_at || 'Never')}</td>
+        <td><input type="checkbox" class="form-check-input" ${s.is_enabled ? 'checked' : ''} onchange="toggleSource(${s.id}, this.checked)" /></td>
+      </tr>`).join("");
+
+    if ($.fn.DataTable.isDataTable("#adminActivityTable")) $("#adminActivityTable").DataTable().destroy();
+    document.querySelector("#adminActivityTable tbody").innerHTML = (actRes.activity || []).map(a => `
+      <tr>
+        <td class="small">${PortPulse.esc(a.created_at)}</td>
+        <td class="fw-semibold">${PortPulse.esc(a.username || '')}</td>
+        <td><span class="badge bg-light text-dark border">${PortPulse.esc(a.action)}</span></td>
+        <td class="small">${PortPulse.esc(a.resource_type || '')} ${PortPulse.esc(a.resource_id || '')}</td>
+        <td class="small">${PortPulse.esc(a.details || '')}</td>
+        <td class="small">${PortPulse.esc(a.ip_address || '')}</td>
+      </tr>`).join("");
+    PortPulse.initDataTable("adminActivityTable");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+async function updateUser(id, body) {
+  try {
+    const res = await PortPulse.api(`/api/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+    PortPulse.notify(res.message, "success");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+    loadAdmin();
+  }
+}
+
+async function toggleSource(id, isEnabled) {
+  try {
+    const res = await PortPulse.api(`/api/admin/sources/${id}`, { method: "PATCH", body: JSON.stringify({ is_enabled: isEnabled }) });
+    PortPulse.notify(res.message, "success");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", loadAdmin);
+</script>
+{% endblock %}

@@ -1,0 +1,124 @@
+{% extends "layouts/base.html" %}
+{% block title %}Port Comparison Studio{% endblock %}
+{% block page_heading %}Port Comparison Studio{% endblock %}
+
+{% block content %}
+<div class="pp-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-5">
+      <label class="form-label small fw-semibold mb-1">Select Ports to Compare (Hold Ctrl/Cmd for multiple)</label>
+      <select id="cmpPorts" class="form-select form-select-sm" multiple size="4"></select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold mb-1">Start Date</label>
+      <input type="date" id="cmpStart" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold mb-1">End Date</label>
+      <input type="date" id="cmpEnd" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-3">
+      <button class="btn btn-maritime btn-sm w-100" onclick="runComparison()">Compare Selected Ports</button>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="pp-card p-3"><h6 class="fw-bold mb-2">Daily Port Calls Comparison</h6><div class="chart-box"><canvas id="chartCmpDaily"></canvas></div></div></div>
+  <div class="col-lg-6"><div class="pp-card p-3"><h6 class="fw-bold mb-2">Import vs Export Trade Estimates</h6><div class="chart-box"><canvas id="chartCmpTrade"></canvas></div></div></div>
+</div>
+
+<div class="pp-card p-3">
+  <h6 class="fw-bold mb-2">Multi-Source Integrated Comparison Matrix</h6>
+  <div class="table-responsive">
+    <table class="table table-sm table-bordered align-middle mb-0" id="cmpMatrixTable">
+      <thead class="table-light">
+        <tr><th>Port</th><th>Country</th><th>Total Calls</th><th>Avg Daily Calls</th><th>Import Est (t)</th><th>Export Est (t)</th><th>CPPI Score</th><th>CPPI Rank</th><th>Country LSCI</th><th>Maritime Links</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function initPortList() {
+  try {
+    const top = await PortPulse.api("/api/dashboard/top-ports?limit=40");
+    const sel = document.getElementById("cmpPorts");
+    (top.ports || []).forEach((p, idx) => {
+      const opt = new Option(`${p.port_name} (${p.country})`, p.port_id, idx < 3, idx < 3);
+      sel.add(opt);
+    });
+    runComparison();
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+async function runComparison() {
+  const sel = document.getElementById("cmpPorts");
+  const ids = Array.from(sel.selectedOptions).map(o => o.value);
+  const p = new URLSearchParams();
+  if (ids.length) p.set("port_ids", ids.join(","));
+  if (document.getElementById("cmpStart").value) p.set("start_date", document.getElementById("cmpStart").value);
+  if (document.getElementById("cmpEnd").value) p.set("end_date", document.getElementById("cmpEnd").value);
+
+  try {
+    const res = await PortPulse.api(`/api/analytics/port-comparison?${p.toString()}`);
+    const ports = res.ports || [];
+    document.querySelector("#cmpMatrixTable tbody").innerHTML = ports.map(r => `
+      <tr>
+        <td class="fw-bold">${PortPulse.esc(r.port_name)}</td>
+        <td>${PortPulse.esc(r.country)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.total_port_calls)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.avg_daily_calls, 2)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.total_import_estimate, 0)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.total_export_estimate, 0)}</td>
+        <td class="tabular-nums">${r.cppi_score ?? '—'}</td>
+        <td class="tabular-nums">${r.cppi_rank ?? '—'}</td>
+        <td class="tabular-nums">${r.country_lsci ?? '—'}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.direct_maritime_connections)}</td>
+      </tr>`).join("");
+
+    PortPulse.renderChart("chartCmpTrade", {
+      type: "bar",
+      data: {
+        labels: ports.map(x => x.port_name),
+        datasets: [
+          { label: "Import Est (t)", data: ports.map(x => x.total_import_estimate), backgroundColor: "#0ea5e9" },
+          { label: "Export Est (t)", data: ports.map(x => x.total_export_estimate), backgroundColor: "#14b8a6" },
+        ],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    const palette = ["#0284c7", "#14b8a6", "#f59e0b", "#6366f1", "#ef4444"];
+    const seriesEntries = Object.values(res.series || {});
+    const allDates = Array.from(new Set(seriesEntries.flatMap(s => s.daily.map(d => d.date)))).sort();
+    PortPulse.renderChart("chartCmpDaily", {
+      type: "line",
+      data: {
+        labels: allDates,
+        datasets: seriesEntries.map((s, idx) => {
+          const map = Object.fromEntries(s.daily.map(d => [d.date, d.portcalls]));
+          return {
+            label: s.port_name,
+            data: allDates.map(dt => map[dt] ?? null),
+            borderColor: palette[idx % palette.length],
+            tension: 0.2,
+            pointRadius: 1,
+          };
+        }),
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", initPortList);
+</script>
+{% endblock %}

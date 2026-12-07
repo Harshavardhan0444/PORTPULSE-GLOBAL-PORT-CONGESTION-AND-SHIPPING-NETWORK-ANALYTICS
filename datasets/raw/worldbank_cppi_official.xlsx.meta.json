@@ -1,0 +1,31 @@
+{
+  "source_code": "worldbank_cppi_performance",
+  "source_name": "World Bank - Container Port Performance Index (CPPI)",
+  "official_url": "https://www.worldbank.org/en/topic/transport/publication/cppi",
+  "api_endpoint": "https://openknowledge.worldbank.org/bitstreams/9cf20807-7dcd-4de7-9de2-fdb2d0589a73/download",
+  "downloaded_at_utc": "2026-12-05T16:59:23.654753+00:00",
+  "record_count": 426,
+  "fields": [
+    "Port",
+    "UN/LOCODE",
+    "Territory",
+    "World Bank Region",
+    "Region average CPPI",
+    "World Bank Income Group",
+    "Income Group average CPPI",
+    "Maritime services region",
+    "Region's average cppi",
+    "CPPI 2020",
+    "CPPI 2021",
+    "CPPI 2022",
+    "CPPI 2023",
+    "CPPI 2024",
+    "CPPI 2025",
+    "Rank 2025",
+    "Berth hours in % of port hours",
+    "Statistical Index",
+    "Administrative Index",
+    "Number of calls in sample"
+  ],
+  "license": "CC BY 4.0 (World Bank Open Data)"
+}

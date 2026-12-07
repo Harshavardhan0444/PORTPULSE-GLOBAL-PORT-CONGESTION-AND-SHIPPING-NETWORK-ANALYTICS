@@ -1,0 +1,9 @@
+{
+  "source_code": "imf_portwatch_global_shipping_routes",
+  "source_name": "IMF PortWatch - Global Shipping Routes",
+  "official_url": "https://portwatch.imf.org/",
+  "api_endpoint": "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/ArcGIS/rest/services/Global_Shipping_Routes/FeatureServer/15/query",
+  "downloaded_at_utc": "2026-12-07T03:37:08.092425+00:00",
+  "feature_count": 1,
+  "license": "IMF PortWatch Open Data Terms"
+}

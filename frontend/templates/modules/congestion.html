@@ -1,0 +1,150 @@
+{% extends "layouts/base.html" %}
+{% block title %}Port Congestion Observatory{% endblock %}
+{% block page_heading %}Port Congestion Observatory — Activity Pressure Index{% endblock %}
+
+{% block content %}
+<div class="pp-card p-3 mb-3 border-start border-4 border-info">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <div>
+      <h6 class="fw-bold mb-1">Port Activity Pressure Index Methodology (Project-Defined Analytical Indicator)</h6>
+      <div class="small text-muted">
+        <strong>Formula:</strong> <code>Pressure Index = (Selected Port's Daily Port Calls / Its Historical Average Daily Port Calls) &times; 100</code>
+      </div>
+      <div class="small mt-1">
+        <span class="badge bg-success-subtle text-success border me-1">Below 80: Activity below historical average</span>
+        <span class="badge bg-info-subtle text-primary border me-1">80–120: Activity near historical average</span>
+        <span class="badge bg-danger-subtle text-danger border">Above 120: Activity above historical average</span>
+      </div>
+      <div class="small text-muted fst-italic mt-1">
+        Note: Project-defined descriptive thresholds measuring vessel activity pressure — not official congestion classifications or vessel queue/waiting times.
+      </div>
+    </div>
+    <div class="text-end small">
+      <div>Records Analyzed: <strong id="congRecCount">0</strong></div>
+      <div>Ports Evaluated: <strong id="congPortCount">0</strong></div>
+    </div>
+  </div>
+</div>
+
+<div class="pp-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">Start Date</label>
+      <input type="date" id="cStart" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">End Date</label>
+      <input type="date" id="cEnd" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">Country</label>
+      <input type="text" id="cCountry" class="form-control form-control-sm" placeholder="Optional country" />
+    </div>
+    <div class="col-md-3">
+      <button class="btn btn-maritime btn-sm w-100" onclick="loadCongestion()">Compute Pressure Index</button>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-3"><div class="pp-card kpi-card"><div class="kpi-label">Mean Pressure Index</div><div class="kpi-value tabular-nums" id="kAvgPI">—</div></div></div>
+  <div class="col-md-3"><div class="pp-card kpi-card"><div class="kpi-label">Below 80</div><div class="kpi-value tabular-nums text-success" id="kBelow80">—</div></div></div>
+  <div class="col-md-3"><div class="pp-card kpi-card"><div class="kpi-label">80 – 120 (Normal)</div><div class="kpi-value tabular-nums text-primary" id="kNormal">—</div></div></div>
+  <div class="col-md-3"><div class="pp-card kpi-card"><div class="kpi-label">Above 120 (High Pressure)</div><div class="kpi-value tabular-nums text-danger" id="kAbove120">—</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Selected Port Daily Pressure Index Trend</h6>
+      <div class="chart-box"><canvas id="chartPressureSeries"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Top Ports by Period Pressure Index</h6>
+      <div class="chart-box"><canvas id="chartPressureRank"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="pp-card p-3">
+  <h6 class="fw-bold mb-2">Port Activity Pressure Index Table (Click a Port to Inspect Series)</h6>
+  <div class="table-responsive">
+    <table id="congTable" class="table table-sm table-hover align-middle w-100">
+      <thead class="table-light">
+        <tr>
+          <th>Port</th><th>Country</th><th>Period Avg Calls</th><th>Historical Avg Calls</th><th>Latest Daily Calls</th><th>Pressure Index (Period)</th><th>Pressure Index (Latest)</th><th>Threshold Band</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadCongestion(portId = "") {
+  const p = new URLSearchParams();
+  if (document.getElementById("cStart").value) p.set("start_date", document.getElementById("cStart").value);
+  if (document.getElementById("cEnd").value) p.set("end_date", document.getElementById("cEnd").value);
+  if (document.getElementById("cCountry").value.trim()) p.set("country", document.getElementById("cCountry").value.trim());
+  if (portId) p.set("port_id", portId);
+
+  try {
+    const res = await PortPulse.api(`/api/analytics/congestion-indicators?${p.toString()}`);
+    const s = res.summary || {};
+    document.getElementById("congRecCount").textContent = PortPulse.fmtNum(s.record_count);
+    document.getElementById("congPortCount").textContent = PortPulse.fmtNum(s.ports_analyzed);
+    document.getElementById("kAvgPI").textContent = PortPulse.fmtNum(s.avg_pressure_index, 1);
+    document.getElementById("kBelow80").textContent = PortPulse.fmtNum(s.below_80);
+    document.getElementById("kNormal").textContent = PortPulse.fmtNum(s.between_80_120);
+    document.getElementById("kAbove120").textContent = PortPulse.fmtNum(s.above_120);
+
+    const series = res.selected_port_series || [];
+    PortPulse.renderChart("chartPressureSeries", {
+      type: "line",
+      data: {
+        labels: series.map(x => x.date),
+        datasets: [
+          { label: `Pressure Index (${res.selected_port_id || ''})`, data: series.map(x => x.pressure_index), borderColor: "#0ea5e9", tension: 0.25 },
+          { label: "Baseline (100)", data: series.map(() => 100), borderColor: "#94a3b8", borderDash: [5, 5], pointRadius: 0 },
+        ],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    const recs = res.records || [];
+    const top10 = recs.slice(0, 10);
+    PortPulse.renderChart("chartPressureRank", {
+      type: "bar",
+      data: {
+        labels: top10.map(x => x.port_name),
+        datasets: [{ label: "Pressure Index", data: top10.map(x => x.pressure_index_period), backgroundColor: top10.map(x => x.pressure_index_period > 120 ? "#ef4444" : (x.pressure_index_period < 80 ? "#10b981" : "#0ea5e9")) }],
+      },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+
+    const tbody = document.querySelector("#congTable tbody");
+    if ($.fn.DataTable.isDataTable("#congTable")) $("#congTable").DataTable().destroy();
+    tbody.innerHTML = recs.map(r => `
+      <tr style="cursor:pointer" onclick="loadCongestion('${PortPulse.esc(r.port_id)}')">
+        <td class="fw-semibold text-primary">${PortPulse.esc(r.port_name)}</td>
+        <td>${PortPulse.esc(r.country)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.period_avg_calls, 2)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.historical_avg_calls, 2)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.latest_daily_calls, 0)}</td>
+        <td class="tabular-nums fw-bold">${PortPulse.fmtNum(r.pressure_index_period, 1)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.pressure_index_latest, 1)}</td>
+        <td><span class="badge ${r.pressure_index_period > 120 ? 'bg-danger' : (r.pressure_index_period < 80 ? 'bg-success' : 'bg-info text-dark')}">${PortPulse.esc(r.status_band)}</span></td>
+      </tr>`).join("");
+    PortPulse.initDataTable("congTable");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => loadCongestion());
+</script>
+{% endblock %}

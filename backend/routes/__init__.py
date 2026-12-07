@@ -1,0 +1,1 @@
+"""Flask Blueprint route package."""

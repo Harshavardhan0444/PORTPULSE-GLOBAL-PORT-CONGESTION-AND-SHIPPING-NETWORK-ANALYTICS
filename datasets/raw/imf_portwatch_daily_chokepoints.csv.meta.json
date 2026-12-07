@@ -1,0 +1,38 @@
+{
+  "source_code": "imf_portwatch_daily_chokepoints",
+  "source_name": "IMF PortWatch - Daily Chokepoint Transit Calls",
+  "official_url": "https://portwatch.imf.org/",
+  "api_endpoint": "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/ArcGIS/rest/services/Daily_Chokepoints_Data/FeatureServer/0/query",
+  "query_filter": "year >= 2023",
+  "downloaded_at_utc": "2026-12-05T16:58:59.413502+00:00",
+  "record_count": 6000,
+  "date_coverage": [
+    "2026-04-29",
+    "2026-11-29"
+  ],
+  "fields": [
+    "date",
+    "year",
+    "month",
+    "day",
+    "portid",
+    "portname",
+    "n_container",
+    "n_dry_bulk",
+    "n_general_cargo",
+    "n_roro",
+    "n_tanker",
+    "n_cargo",
+    "n_total",
+    "capacity_container",
+    "capacity_dry_bulk",
+    "capacity_general_cargo",
+    "capacity_roro",
+    "capacity_tanker",
+    "capacity_cargo",
+    "capacity",
+    "ObjectId"
+  ],
+  "units": "n_* (transit vessel calls/day); capacity_* (metric tons capacity estimate)",
+  "license": "IMF PortWatch Open Data Terms"
+}

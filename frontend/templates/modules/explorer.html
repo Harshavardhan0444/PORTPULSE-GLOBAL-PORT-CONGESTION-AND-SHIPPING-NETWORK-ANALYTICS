@@ -1,0 +1,512 @@
+{% extends "layouts/base.html" %}
+{% block title %}Global Port Explorer{% endblock %}
+{% block page_heading %}Global Port Explorer — Maritime Radar & Shipping Lanes{% endblock %}
+
+{% block extra_css %}
+<style>
+  .radar-shell {
+    position: relative;
+    height: calc(100vh - 122px);
+    min-height: 580px;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid rgba(0, 212, 255, 0.25);
+    background: #0b111a;
+    box-shadow: 0 18px 42px rgba(4, 13, 26, 0.28);
+  }
+  #portsMap {
+    height: 100%;
+    width: 100%;
+    background: #0d1520;
+  }
+  .radar-hud-top {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    right: 14px;
+    z-index: 650;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    pointer-events: none;
+  }
+  .radar-hud-top > * {
+    pointer-events: auto;
+  }
+  .radar-brand-pill {
+    background: rgba(11, 22, 38, 0.88);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    color: #f8fafc;
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.82rem;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  .radar-search-pill {
+    background: rgba(15, 29, 48, 0.9);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 999px;
+    padding: 0.25rem 0.4rem 0.25rem 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: min(380px, 42vw);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  .radar-search-pill input {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #f8fafc;
+    font-size: 0.85rem;
+    width: 100%;
+  }
+  .radar-search-pill input::placeholder {
+    color: #94a3b8;
+  }
+  .radar-icon-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .radar-icon-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: rgba(15, 29, 48, 0.9);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #e2e8f0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  }
+  .radar-icon-btn:hover, .radar-icon-btn.active {
+    background: rgba(14, 165, 233, 0.28);
+    border-color: #00d4ff;
+    color: #00d4ff;
+  }
+  .radar-filter-popover {
+    position: absolute;
+    top: 62px;
+    right: 14px;
+    z-index: 660;
+    width: 310px;
+    background: rgba(11, 22, 38, 0.95);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    border-radius: 14px;
+    padding: 1rem;
+    color: #e2e8f0;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+  }
+  .radar-legend {
+    position: absolute;
+    bottom: 16px;
+    left: 16px;
+    z-index: 650;
+    background: rgba(11, 22, 38, 0.88);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 12px;
+    padding: 0.6rem 0.85rem;
+    color: #e2e8f0;
+    font-size: 0.74rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+    align-items: center;
+  }
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    margin-right: 5px;
+  }
+  .radar-drawer {
+    position: absolute;
+    top: 64px;
+    left: 14px;
+    bottom: 62px;
+    width: 360px;
+    max-width: calc(100% - 28px);
+    z-index: 660;
+    background: rgba(10, 21, 36, 0.94);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(0, 212, 255, 0.28);
+    border-radius: 14px;
+    color: #f1f5f9;
+    padding: 1rem;
+    overflow-y: auto;
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="radar-shell" id="radarShell">
+  <!-- Floating Glassmorphic HUD -->
+  <div class="radar-hud-top">
+    <div class="radar-brand-pill">
+      <span class="fw-bold text-info">PORTPULSE</span>
+      <span class="opacity-50">|</span>
+      <span id="expCountBadge" class="tabular-nums">Loading ports...</span>
+    </div>
+
+    <div class="radar-search-pill">
+      <i class="bi bi-search text-info"></i>
+      <input type="text" id="expSearch" placeholder="Search Port Name, LOCODE, or Country..." />
+      <button class="btn btn-sm btn-info rounded-pill py-0 px-2 fw-semibold" onclick="loadPortsMap()">Go</button>
+    </div>
+
+    <div class="radar-icon-bar">
+      <button class="radar-icon-btn" id="btnFilterPop" title="Filter by Vessel Class, Region & Country" onclick="toggleFilterPanel()">
+        <i class="bi bi-funnel"></i>
+      </button>
+      <button class="radar-icon-btn active" id="btnRoutesToggle" title="Toggle IMF Global Shipping Lanes" onclick="toggleShippingRoutes()">
+        <i class="bi bi-bezier2"></i>
+      </button>
+      <button class="radar-icon-btn active" id="btnChokesToggle" title="Toggle Strategic Chokepoints" onclick="toggleChokepoints()">
+        <i class="bi bi-signpost-split"></i>
+      </button>
+      <button class="radar-icon-btn" id="btnThemeToggle" title="Switch Map Theme (Dark Radar / Ocean / Street)" onclick="cycleBasemap()">
+        <i class="bi bi-brightness-high"></i>
+      </button>
+      <button class="radar-icon-btn" title="Reset Global View" onclick="resetRadarView()">
+        <i class="bi bi-compass"></i>
+      </button>
+      <button class="radar-icon-btn" title="Fullscreen Map" onclick="toggleFullscreen()">
+        <i class="bi bi-arrows-fullscreen"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Filter Popover -->
+  <div class="radar-filter-popover d-none" id="filterPopover">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <span class="fw-bold small text-info">FILTER MARITIME LAYER</span>
+      <button class="btn-close btn-close-white btn-sm" onclick="toggleFilterPanel()"></button>
+    </div>
+    <div class="mb-2">
+      <label class="form-label small mb-1">Dominant Vessel Category</label>
+      <select id="expVesselType" class="form-select form-select-sm bg-dark text-light border-secondary">
+        <option value="">All Vessel Categories</option>
+        <option value="container">Container Dominant (Yellow)</option>
+        <option value="general_cargo">General Cargo Dominant (Yellow)</option>
+        <option value="tanker">Tanker / Energy (Coral Red)</option>
+        <option value="dry_bulk">Dry Bulk (Sky Blue)</option>
+        <option value="roro">Ro-Ro / Specialized (Sky Blue)</option>
+      </select>
+    </div>
+    <div class="mb-2">
+      <label class="form-label small mb-1">Region / Continent</label>
+      <select id="expRegion" class="form-select form-select-sm bg-dark text-light border-secondary"><option value="">All Regions</option></select>
+    </div>
+    <div class="mb-3">
+      <label class="form-label small mb-1">Country</label>
+      <select id="expCountry" class="form-select form-select-sm bg-dark text-light border-secondary"><option value="">All Countries</option></select>
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-info btn-sm w-100 fw-semibold" onclick="loadPortsMap()">Apply Filters</button>
+      <button class="btn btn-outline-light btn-sm" onclick="resetFilters()">Reset</button>
+    </div>
+  </div>
+
+  <!-- Port Intelligence Drawer (shown on click) -->
+  <div class="radar-drawer d-none" id="portDrawer">
+    <div class="d-flex justify-content-between align-items-start mb-2">
+      <div>
+        <span class="badge bg-info text-dark mb-1" id="drawerTypeBadge">VERIFIED PORT</span>
+        <h6 class="fw-bold mb-0" id="drawerTitle">Port Name</h6>
+      </div>
+      <button class="btn-close btn-close-white btn-sm" onclick="document.getElementById('portDrawer').classList.add('d-none')"></button>
+    </div>
+    <div id="portDetailBox" class="small text-light opacity-75 mb-3"></div>
+    <div class="mb-2 small fw-semibold text-info">Historical Daily Port Calls</div>
+    <div style="height: 185px;"><canvas id="chartPortHist"></canvas></div>
+  </div>
+
+  <!-- Leaflet Canvas Map -->
+  <div id="portsMap"></div>
+
+  <!-- Legend -->
+  <div class="radar-legend">
+    <span><span class="legend-dot" style="background:#facc15; box-shadow:0 0 6px #facc15;"></span>Container / Cargo</span>
+    <span><span class="legend-dot" style="background:#ef4444; box-shadow:0 0 6px #ef4444;"></span>Tanker Dominant</span>
+    <span><span class="legend-dot" style="background:#38bdf8; box-shadow:0 0 6px #38bdf8;"></span>Dry Bulk / Ro-Ro</span>
+    <span><span class="legend-dot" style="background:#ffffff; border:2px solid #00d4ff;"></span>Chokepoint</span>
+    <span><span style="display:inline-block;width:18px;height:2px;background:#facc15;opacity:0.7;vertical-align:middle;margin-right:5px;"></span>IMF Shipping Lanes</span>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let expMap, canvasRenderer, expMarkersLayer, routesLayer, chokesLayer;
+let tileBaseLayer, tileLabelLayer;
+let filtersLoaded = false, routesVisible = true, chokesVisible = true, themeIndex = 0;
+
+const BASEMAPS = [
+  {
+    name: "Dark Radar",
+    base: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    ref: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    attr: "Tiles &copy; Esri",
+  },
+  {
+    name: "Ocean Bathymetry",
+    base: "https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}",
+    ref: "https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}",
+    attr: "Tiles &copy; Esri",
+  },
+  {
+    name: "OpenStreetMap",
+    base: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    ref: null,
+    attr: "&copy; OpenStreetMap contributors",
+  },
+];
+
+function applyBasemap(idx) {
+  const cfg = BASEMAPS[idx % BASEMAPS.length];
+  if (tileBaseLayer) expMap.removeLayer(tileBaseLayer);
+  if (tileLabelLayer) expMap.removeLayer(tileLabelLayer);
+  tileBaseLayer = L.tileLayer(cfg.base, { attribution: cfg.attr, maxZoom: 18 }).addTo(expMap);
+  if (cfg.ref) {
+    tileLabelLayer = L.tileLayer(cfg.ref, { maxZoom: 18 }).addTo(expMap);
+  } else {
+    tileLabelLayer = null;
+  }
+}
+
+function cycleBasemap() {
+  themeIndex = (themeIndex + 1) % BASEMAPS.length;
+  applyBasemap(themeIndex);
+  PortPulse.notify(`Map theme: ${BASEMAPS[themeIndex].name}`, "info");
+}
+
+function toggleFilterPanel() {
+  document.getElementById("filterPopover").classList.toggle("d-none");
+}
+
+function resetRadarView() {
+  expMap.setView([18, 12], 2);
+}
+
+function resetFilters() {
+  document.getElementById("expSearch").value = "";
+  document.getElementById("expVesselType").value = "";
+  document.getElementById("expRegion").value = "";
+  document.getElementById("expCountry").value = "";
+  loadPortsMap();
+}
+
+function toggleFullscreen() {
+  const el = document.getElementById("radarShell");
+  if (!document.fullscreenElement) {
+    el.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen();
+  }
+}
+
+function vesselColor(dom) {
+  if (dom === "tanker") return "#ef4444";
+  if (dom === "dry_bulk" || dom === "roro") return "#38bdf8";
+  return "#facc15"; // container & general_cargo
+}
+
+function initMap() {
+  expMap = L.map("portsMap", {
+    worldCopyJump: true,
+    zoomControl: false,
+    preferCanvas: true,
+  }).setView([18, 12], 2);
+  L.control.zoom({ position: "bottomright" }).addTo(expMap);
+
+  applyBasemap(0);
+  canvasRenderer = L.canvas({ padding: 0.5 });
+  routesLayer = L.layerGroup().addTo(expMap);
+  expMarkersLayer = L.layerGroup().addTo(expMap);
+  chokesLayer = L.layerGroup().addTo(expMap);
+}
+
+async function loadShippingRoutes() {
+  try {
+    const geo = await PortPulse.api("/api/map/shipping-routes");
+    routesLayer.clearLayers();
+    L.geoJSON(geo, {
+      renderer: canvasRenderer,
+      style: {
+        color: "#facc15",
+        weight: 1.1,
+        opacity: 0.34,
+      },
+    }).addTo(routesLayer);
+  } catch (_) {}
+}
+
+async function loadChokepointsOverlay() {
+  try {
+    const res = await PortPulse.api("/api/map/chokepoints");
+    chokesLayer.clearLayers();
+    (res.chokepoints || []).forEach(c => {
+      const m = L.circleMarker([c.latitude, c.longitude], {
+        renderer: canvasRenderer,
+        radius: 6.5,
+        color: "#00d4ff",
+        fillColor: "#ffffff",
+        fillOpacity: 0.95,
+        weight: 2,
+      });
+      m.bindTooltip(`Chokepoint: ${PortPulse.esc(c.port_name)}`, { direction: "top" });
+      m.on("click", () => showChokepointDrawer(c));
+      m.addTo(chokesLayer);
+    });
+  } catch (_) {}
+}
+
+function toggleShippingRoutes() {
+  routesVisible = !routesVisible;
+  document.getElementById("btnRoutesToggle").classList.toggle("active", routesVisible);
+  if (routesVisible) expMap.addLayer(routesLayer);
+  else expMap.removeLayer(routesLayer);
+}
+
+function toggleChokepoints() {
+  chokesVisible = !chokesVisible;
+  document.getElementById("btnChokesToggle").classList.toggle("active", chokesVisible);
+  if (chokesVisible) expMap.addLayer(chokesLayer);
+  else expMap.removeLayer(chokesLayer);
+}
+
+function showChokepointDrawer(c) {
+  document.getElementById("portDrawer").classList.remove("d-none");
+  document.getElementById("drawerTypeBadge").textContent = "MARITIME CHOKEPOINT";
+  document.getElementById("drawerTitle").textContent = c.port_name;
+  document.getElementById("portDetailBox").innerHTML = `
+    <div>Region: <strong>${PortPulse.esc(c.continent || 'Global')}</strong></div>
+    <div>Coords: <span class="tabular-nums">${c.latitude}, ${c.longitude}</span></div>
+    <div class="mt-2"><a href="/chokepoints" class="btn btn-sm btn-outline-info">Open Chokepoint Observatory</a></div>
+  `;
+}
+
+async function selectPort(port) {
+  document.getElementById("portDrawer").classList.remove("d-none");
+  document.getElementById("drawerTypeBadge").textContent = `${(port.dominant_vessel_type || 'PORT').toUpperCase()} HUB`;
+  document.getElementById("drawerTitle").textContent = port.port_name;
+  document.getElementById("portDetailBox").innerHTML = `
+    <div class="mb-2">
+      <div>${PortPulse.esc(port.country || '')} (${PortPulse.esc(port.iso3 || '')}) &middot; LOCODE: <code class="text-info">${PortPulse.esc(port.locode || 'N/A')}</code></div>
+      <div>Coords: <span class="tabular-nums">${port.latitude}, ${port.longitude}</span> &middot; Region: ${PortPulse.esc(port.region || '')}</div>
+      <div>Baseline Calls: <strong>${PortPulse.fmtNum(port.vessel_count_total)}</strong> &middot; Top Industry: <strong>${PortPulse.esc(port.industry_top1 || 'N/A')}</strong></div>
+    </div>
+    <div id="portExtraMetrics" class="small text-info">Loading live metrics & CPPI...</div>
+  `;
+
+  try {
+    const [act, cmp] = await Promise.all([
+      PortPulse.api(`/api/analytics/port-activity?port_id=${encodeURIComponent(port.port_id)}`),
+      PortPulse.api(`/api/analytics/port-comparison?port_ids=${encodeURIComponent(port.port_id)}`),
+    ]);
+    const pInfo = (cmp.ports && cmp.ports[0]) || {};
+    document.getElementById("portExtraMetrics").innerHTML = `
+      <div class="row g-2 text-center text-light">
+        <div class="col-4"><div class="p-2 rounded border border-secondary"><div class="opacity-75" style="font-size:10px">Period Calls</div><strong class="tabular-nums">${PortPulse.fmtNum(pInfo.total_port_calls)}</strong></div></div>
+        <div class="col-4"><div class="p-2 rounded border border-secondary"><div class="opacity-75" style="font-size:10px">CPPI Score</div><strong class="tabular-nums">${pInfo.cppi_score ?? 'N/A'}</strong></div></div>
+        <div class="col-4"><div class="p-2 rounded border border-secondary"><div class="opacity-75" style="font-size:10px">CPPI Rank</div><strong class="tabular-nums">${pInfo.cppi_rank ?? 'N/A'}</strong></div></div>
+      </div>
+    `;
+    const daily = (act.trends && act.trends.daily) || [];
+    PortPulse.renderChart("chartPortHist", {
+      type: "line",
+      data: {
+        labels: daily.map(x => x.activity_date),
+        datasets: [{ label: "Daily Calls", data: daily.map(x => x.port_calls), borderColor: "#00d4ff", tension: 0.25, pointRadius: 1.5 }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#e2e8f0" } } },
+        scales: {
+          x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } },
+          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } },
+        },
+      },
+    });
+  } catch (err) {
+    document.getElementById("portExtraMetrics").textContent = err.message;
+  }
+}
+
+async function loadPortsMap() {
+  const params = new URLSearchParams();
+  const q = document.getElementById("expSearch").value.trim();
+  const r = document.getElementById("expRegion").value;
+  const c = document.getElementById("expCountry").value;
+  const vt = document.getElementById("expVesselType").value;
+  if (q) params.set("q", q);
+  if (r) params.set("region", r);
+  if (c) params.set("country", c);
+  if (vt) params.set("vessel_type", vt);
+
+  try {
+    const res = await PortPulse.api(`/api/map/ports?${params.toString()}`);
+    if (!filtersLoaded) {
+      const regSel = document.getElementById("expRegion");
+      (res.regions || []).forEach(v => regSel.insertAdjacentHTML("beforeend", `<option value="${PortPulse.esc(v)}">${PortPulse.esc(v)}</option>`));
+      const ctrySel = document.getElementById("expCountry");
+      (res.countries || []).forEach(v => ctrySel.insertAdjacentHTML("beforeend", `<option value="${PortPulse.esc(v)}">${PortPulse.esc(v)}</option>`));
+      filtersLoaded = true;
+    }
+
+    expMarkersLayer.clearLayers();
+    const ports = res.ports || [];
+    document.getElementById("expCountBadge").textContent = `${PortPulse.fmtNum(ports.length)} verified ports`;
+
+    ports.forEach(p => {
+      const col = vesselColor(p.dominant_vessel_type);
+      const radius = Math.max(2.6, Math.min(7.5, Math.sqrt((p.vessel_count_total || 80) / 420)));
+      const marker = L.circleMarker([p.latitude, p.longitude], {
+        renderer: canvasRenderer,
+        radius,
+        color: col,
+        fillColor: col,
+        fillOpacity: 0.85,
+        weight: 0.8,
+      });
+      marker.bindTooltip(`${PortPulse.esc(p.port_name)} (${PortPulse.esc(p.country || '')})`, { direction: "top" });
+      marker.on("click", () => selectPort(p));
+      marker.addTo(expMarkersLayer);
+    });
+
+    if (ports.length > 0 && (q || c || r)) {
+      expMap.setView([ports[0].latitude, ports[0].longitude], 4);
+    }
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.getElementById("expSearch").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") loadPortsMap();
+});
+
+document.addEventListener("DOMContentLoaded", () => {
+  initMap();
+  loadShippingRoutes();
+  loadChokepointsOverlay();
+  loadPortsMap();
+});
+</script>
+{% endblock %}

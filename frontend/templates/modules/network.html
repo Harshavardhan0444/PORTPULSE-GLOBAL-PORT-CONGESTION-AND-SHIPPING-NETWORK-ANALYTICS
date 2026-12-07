@@ -1,0 +1,141 @@
+{% extends "layouts/base.html" %}
+{% block title %}Shipping Network Intelligence{% endblock %}
+{% block page_heading %}Shipping Network Intelligence (UNCTAD LSCI & Verified Port Links){% endblock %}
+
+{% block content %}
+<div class="pp-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-4">
+      <label class="form-label small fw-semibold mb-1">Filter by Country ISO3 (e.g. CHN, SGP, USA, NLD, IND)</label>
+      <input type="text" id="netIso3" class="form-control form-control-sm text-uppercase" placeholder="Leave blank for global network" />
+    </div>
+    <div class="col-md-2">
+      <button class="btn btn-maritime btn-sm w-100" onclick="loadNetwork()">Apply Filter</button>
+    </div>
+    <div class="col-md-6 text-md-end small text-muted">
+      LSCI Records: <strong id="netLsciCount">0</strong> &middot; Verified Maritime Edges: <strong id="netEdgeCount">0</strong>
+      <div class="fst-italic">Routes plotted strictly from verified IMF PortWatch maritime connection records.</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Country Liner Shipping Connectivity Index (Latest UNCTAD LSCI)</h6>
+      <div class="chart-box"><canvas id="chartCountryLsci"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Historical LSCI Connectivity Trend</h6>
+      <div class="chart-box"><canvas id="chartLsciTrend"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="pp-card p-3">
+      <h6 class="fw-bold mb-2">Verified Port-to-Port Maritime Network Map</h6>
+      <div id="networkMap" class="map-container" style="height: 430px;"></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Top Connected Ports (Out-Degree)</h6>
+      <div class="table-responsive" style="max-height: 430px; overflow-y:auto;">
+        <table class="table table-sm table-hover small" id="topConnTable">
+          <thead class="table-light"><tr><th>Port</th><th>Country</th><th>Links</th><th>Avg Days</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let netMap, netLayer;
+
+function initNetMap() {
+  netMap = L.map("networkMap", { worldCopyJump: true }).setView([20, 15], 2);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+    attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ",
+    maxZoom: 16,
+  }).addTo(netMap);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 16,
+  }).addTo(netMap);
+  netLayer = L.layerGroup().addTo(netMap);
+}
+
+async function loadNetwork() {
+  const iso3 = document.getElementById("netIso3").value.trim().toUpperCase();
+  const qs = iso3 ? `?country_iso3=${encodeURIComponent(iso3)}` : "";
+  try {
+    const [res, routesGeo] = await Promise.all([
+      PortPulse.api(`/api/analytics/connectivity${qs}`),
+      PortPulse.api("/api/map/shipping-routes"),
+    ]);
+    document.getElementById("netLsciCount").textContent = PortPulse.fmtNum(res.total_lsci_records);
+    document.getElementById("netEdgeCount").textContent = PortPulse.fmtNum(res.total_connection_records);
+
+    const lsci = (res.country_lsci || []).slice(0, 15);
+    PortPulse.renderChart("chartCountryLsci", {
+      type: "bar",
+      data: {
+        labels: lsci.map(x => `${x.country_name || x.country_iso3} (${x.time_period})`),
+        datasets: [{ label: "LSCI Score", data: lsci.map(x => x.lsci_value), backgroundColor: "#0ea5e9" }],
+      },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+
+    const trends = res.lsci_trends || [];
+    PortPulse.renderChart("chartLsciTrend", {
+      type: "line",
+      data: {
+        labels: trends.map(x => x.year),
+        datasets: [
+          { label: "Mean LSCI", data: trends.map(x => x.avg_lsci), borderColor: "#14b8a6", tension: 0.25 },
+          { label: "Max LSCI", data: trends.map(x => x.max_lsci), borderColor: "#0284c7", tension: 0.25 },
+        ],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    const topPorts = res.top_connected_ports || [];
+    document.querySelector("#topConnTable tbody").innerHTML = topPorts.map(p => `
+      <tr>
+        <td class="fw-semibold">${PortPulse.esc(p.from_name)}</td>
+        <td>${PortPulse.esc(p.from_country)}</td>
+        <td class="tabular-nums fw-bold text-primary">${PortPulse.fmtNum(p.connected_ports)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(p.avg_transit_days, 1)} d</td>
+      </tr>`).join("");
+
+    netLayer.clearLayers();
+    if (routesGeo && routesGeo.features) {
+      L.geoJSON(routesGeo, {
+        style: { color: "#facc15", weight: 1, opacity: 0.25 },
+      }).addTo(netLayer);
+    }
+    (res.port_connections || []).forEach(e => {
+      if (Math.abs(e.from_lon - e.to_lon) > 180) return; // avoid dateline wrap artifact
+      L.polyline([[e.from_lat, e.from_lon], [e.to_lat, e.to_lon]], {
+        color: "#00d4ff",
+        weight: 1.1,
+        opacity: 0.45,
+      }).bindPopup(`${PortPulse.esc(e.from_name)} &rarr; ${PortPulse.esc(e.to_name)}<br/>Transit: ${e.transit_days} days`).addTo(netLayer);
+    });
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  initNetMap();
+  loadNetwork();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,94 @@
+{% extends "layouts/base.html" %}
+{% block title %}Port Performance (CPPI){% endblock %}
+{% block page_heading %}Port Performance Analytics — World Bank CPPI{% endblock %}
+
+{% block content %}
+<div class="alert alert-info small py-2 mb-3">
+  <i class="bi bi-info-circle me-1"></i>
+  <strong>Metric Separation Notice:</strong> CPPI Scores (index points), Global Rankings (Rank 2025), and Berth Hours (% of Port Hours) are kept strictly separate and never combined into a single score.
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="pp-card p-3"><h6 class="fw-bold mb-2">Top 15 Performing Ports (Latest CPPI Score)</h6><div class="chart-box"><canvas id="chartCppiTop"></canvas></div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="pp-card p-3"><h6 class="fw-bold mb-2">Bottom 15 Ports in Dataset (Latest CPPI Score)</h6><div class="chart-box"><canvas id="chartCppiBottom"></canvas></div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="pp-card p-3"><h6 class="fw-bold mb-2">Regional Average CPPI Comparison</h6><div class="chart-box"><canvas id="chartCppiRegion"></canvas></div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="pp-card p-3"><h6 class="fw-bold mb-2">Top Countries by Average CPPI Score</h6><div class="chart-box"><canvas id="chartCppiCountry"></canvas></div></div>
+  </div>
+</div>
+
+<div class="pp-card p-3">
+  <h6 class="fw-bold mb-2">World Bank CPPI Multi-Year Dataset (2020–2025)</h6>
+  <div class="table-responsive">
+    <table id="cppiTable" class="table table-sm table-hover w-100">
+      <thead class="table-light">
+        <tr><th>Port</th><th>UN/LOCODE</th><th>Country</th><th>Region</th><th>Rank 2025</th><th>CPPI 2025</th><th>CPPI 2024</th><th>CPPI 2023</th><th>Berth Hours %</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadPerformance() {
+  try {
+    const res = await PortPulse.api("/api/analytics/performance");
+    const top = res.top_ports || [];
+    const bot = res.bottom_ports || [];
+    const reg = res.by_region || [];
+    const ctry = (res.by_country || []).slice(0, 15);
+
+    PortPulse.renderChart("chartCppiTop", {
+      type: "bar",
+      data: { labels: top.map(x => x.port_name), datasets: [{ label: "CPPI Score", data: top.map(x => x.latest_cppi_score), backgroundColor: "#14b8a6" }] },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+    PortPulse.renderChart("chartCppiBottom", {
+      type: "bar",
+      data: { labels: bot.map(x => x.port_name), datasets: [{ label: "CPPI Score", data: bot.map(x => x.latest_cppi_score), backgroundColor: "#ef4444" }] },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+    PortPulse.renderChart("chartCppiRegion", {
+      type: "bar",
+      data: { labels: reg.map(x => x.maritime_region), datasets: [{ label: "Avg CPPI Score", data: reg.map(x => x.avg_cppi_score), backgroundColor: "#0284c7" }] },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+    PortPulse.renderChart("chartCppiCountry", {
+      type: "bar",
+      data: { labels: ctry.map(x => x.country), datasets: [{ label: "Avg CPPI Score", data: ctry.map(x => x.avg_cppi_score), backgroundColor: "#0f294a" }] },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    if ($.fn.DataTable.isDataTable("#cppiTable")) $("#cppiTable").DataTable().destroy();
+    document.querySelector("#cppiTable tbody").innerHTML = (res.records || []).map(r => `
+      <tr>
+        <td class="fw-semibold">${PortPulse.esc(r.port_name)}</td>
+        <td><code>${PortPulse.esc(r.locode || '')}</code></td>
+        <td>${PortPulse.esc(r.country || '')}</td>
+        <td>${PortPulse.esc(r.maritime_region || r.wb_region || '')}</td>
+        <td class="tabular-nums fw-bold">${r.rank_latest != null ? PortPulse.fmtNum(r.rank_latest) : '—'}</td>
+        <td class="tabular-nums">${r.cppi_2025 != null ? PortPulse.fmtNum(r.cppi_2025, 2) : '—'}</td>
+        <td class="tabular-nums">${r.cppi_2024 != null ? PortPulse.fmtNum(r.cppi_2024, 2) : '—'}</td>
+        <td class="tabular-nums">${r.cppi_2023 != null ? PortPulse.fmtNum(r.cppi_2023, 2) : '—'}</td>
+        <td class="tabular-nums">${r.berth_hours_pct != null ? PortPulse.fmtNum(r.berth_hours_pct * 100, 1) + '%' : '—'}</td>
+      </tr>`).join("");
+    PortPulse.initDataTable("cppiTable");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", loadPerformance);
+</script>
+{% endblock %}

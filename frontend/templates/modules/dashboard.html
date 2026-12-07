@@ -1,0 +1,294 @@
+{% extends "layouts/base.html" %}
+{% block title %}Global Dashboard{% endblock %}
+{% block page_heading %}PortPulse Global Dashboard{% endblock %}
+
+{% block content %}
+<div class="hero-banner d-flex flex-wrap justify-content-between align-items-center gap-3">
+  <div>
+    <h4 class="fw-bold mb-1">Global Maritime Telemetry & Port Activity</h4>
+    <p class="mb-0 small" style="color: #bae6fd;">
+      Calculated dynamically from PySpark-processed Parquet layers (IMF PortWatch, World Bank CPPI, UNCTAD LSCI).
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2 align-items-end">
+    <div>
+      <label class="form-label small mb-1 text-info">Start Date</label>
+      <input type="date" id="fStartDate" class="form-control form-control-sm" />
+    </div>
+    <div>
+      <label class="form-label small mb-1 text-info">End Date</label>
+      <input type="date" id="fEndDate" class="form-control form-control-sm" />
+    </div>
+    <div>
+      <label class="form-label small mb-1 text-info">Region</label>
+      <select id="fRegion" class="form-select form-select-sm"><option value="">All Regions</option></select>
+    </div>
+    <div>
+      <label class="form-label small mb-1 text-info">Country</label>
+      <select id="fCountry" class="form-select form-select-sm"><option value="">All Countries</option></select>
+    </div>
+    <button class="btn btn-info btn-sm fw-semibold" onclick="loadDashboard()"><i class="bi bi-funnel me-1"></i>Apply</button>
+    <button class="btn btn-outline-light btn-sm" onclick="resetFilters()">Reset</button>
+  </div>
+</div>
+
+<!-- 8 KPI Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="pp-card kpi-card h-100 d-flex justify-content-between align-items-start">
+      <div><div class="kpi-label">Monitored Ports</div><div class="kpi-value tabular-nums" id="kpiPorts">—</div><div class="kpi-sub">Verified reference catalog</div></div>
+      <div class="kpi-icon"><i class="bi bi-geo-alt"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="pp-card kpi-card h-100 d-flex justify-content-between align-items-start">
+      <div><div class="kpi-label">Total Port Calls</div><div class="kpi-value tabular-nums" id="kpiCalls">—</div><div class="kpi-sub" id="kpiPeriodSub">Selected period</div></div>
+      <div class="kpi-icon"><i class="bi bi-compass"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="pp-card kpi-card h-100 d-flex justify-content-between align-items-start">
+      <div><div class="kpi-label">Import Estimate (t)</div><div class="kpi-value tabular-nums" id="kpiImport">—</div><div class="kpi-sub">AIS trade estimate</div></div>
+      <div class="kpi-icon"><i class="bi bi-box-arrow-in-down"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="pp-card kpi-card h-100 d-flex justify-content-between align-items-start">
+      <div><div class="kpi-label">Export Estimate (t)</div><div class="kpi-value tabular-nums" id="kpiExport">—</div><div class="kpi-sub">AIS trade estimate</div></div>
+      <div class="kpi-icon"><i class="bi bi-box-arrow-up"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="pp-card kpi-card h-100 d-flex justify-content-between align-items-start">
+      <div><div class="kpi-label">Avg Daily Port Calls</div><div class="kpi-value tabular-nums" id="kpiAvgActivity">—</div><div class="kpi-sub">Mean calls per port-day</div></div>
+      <div class="kpi-icon"><i class="bi bi-speedometer"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="pp-card kpi-card h-100 d-flex justify-content-between align-items-start">
+      <div><div class="kpi-label">Monitored Chokepoints</div><div class="kpi-value tabular-nums" id="kpiChokepoints">—</div><div class="kpi-sub">Strategic waterways</div></div>
+      <div class="kpi-icon"><i class="bi bi-signpost-split"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="pp-card kpi-card h-100 d-flex justify-content-between align-items-start">
+      <div><div class="kpi-label">Performance Records</div><div class="kpi-value tabular-nums" id="kpiPerf">—</div><div class="kpi-sub">World Bank CPPI ports</div></div>
+      <div class="kpi-icon"><i class="bi bi-award"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="pp-card kpi-card h-100 d-flex justify-content-between align-items-start">
+      <div><div class="kpi-label">Datasets Processed</div><div class="kpi-value tabular-nums" id="kpiDatasets">—</div><div class="kpi-sub">Spark Parquet layers</div></div>
+      <div class="kpi-icon"><i class="bi bi-layers"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- Empty State Notice -->
+<div id="dashEmptyAlert" class="alert alert-warning d-none">
+  <i class="bi bi-exclamation-triangle me-2"></i>
+  No processed maritime datasets found yet. Visit <a href="/datasets" class="alert-link">Dataset Centre</a> to import real-world sources and run PySpark in <a href="/processing" class="alert-link">Big Data Processing</a>.
+</div>
+
+<!-- 7 Charts -->
+<div class="row g-3 mb-3">
+  <div class="col-lg-8">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Daily Port Activity Trends (Vessel Calls)</h6>
+      <div class="chart-box"><canvas id="chartDailyTrends"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Port Activity by Region</h6>
+      <div class="chart-box"><canvas id="chartRegion"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Monthly Port Activity (Calls)</h6>
+      <div class="chart-box"><canvas id="chartMonthly"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Import vs Export Activity Estimates (Metric Tons)</h6>
+      <div class="chart-box"><canvas id="chartImpExp"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Top 10 Ports by Port Calls</h6>
+      <div class="chart-box"><canvas id="chartTop10"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Port Performance Comparison (CPPI Top 10)</h6>
+      <div class="chart-box"><canvas id="chartPerfComp"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Chokepoint Activity Comparison (Transits)</h6>
+      <div class="chart-box"><canvas id="chartChokeComp"></canvas></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let filtersPopulated = false;
+
+function resetFilters() {
+  document.getElementById("fStartDate").value = "";
+  document.getElementById("fEndDate").value = "";
+  document.getElementById("fRegion").value = "";
+  document.getElementById("fCountry").value = "";
+  loadDashboard();
+}
+
+async function loadDashboard() {
+  const params = new URLSearchParams();
+  const s = document.getElementById("fStartDate").value;
+  const e = document.getElementById("fEndDate").value;
+  const r = document.getElementById("fRegion").value;
+  const c = document.getElementById("fCountry").value;
+  if (s) params.set("start_date", s);
+  if (e) params.set("end_date", e);
+  if (r) params.set("region", r);
+  if (c) params.set("country", c);
+  const qs = params.toString() ? `?${params.toString()}` : "";
+
+  try {
+    const [summary, trends, topPorts, perf, choke] = await Promise.all([
+      PortPulse.api(`/api/dashboard/summary${qs}`),
+      PortPulse.api(`/api/dashboard/activity-trends${qs}`),
+      PortPulse.api(`/api/dashboard/top-ports${qs}`),
+      PortPulse.api(`/api/analytics/performance${qs}`),
+      PortPulse.api(`/api/analytics/chokepoints${qs}`),
+    ]);
+
+    document.getElementById("kpiPorts").textContent = PortPulse.fmtNum(summary.total_monitored_ports);
+    document.getElementById("kpiCalls").textContent = PortPulse.fmtNum(summary.total_port_calls);
+    document.getElementById("kpiImport").textContent = PortPulse.fmtNum(summary.total_import_estimate, 0);
+    document.getElementById("kpiExport").textContent = PortPulse.fmtNum(summary.total_export_estimate, 0);
+    document.getElementById("kpiAvgActivity").textContent = PortPulse.fmtNum(summary.average_port_activity, 2);
+    document.getElementById("kpiChokepoints").textContent = PortPulse.fmtNum(summary.monitored_chokepoints);
+    document.getElementById("kpiPerf").textContent = PortPulse.fmtNum(summary.performance_records);
+    document.getElementById("kpiDatasets").textContent = PortPulse.fmtNum(summary.datasets_processed);
+    document.getElementById("kpiPeriodSub").textContent = summary.date_min ? `${summary.date_min} to ${summary.date_max}` : "No records";
+
+    document.getElementById("dashEmptyAlert").classList.toggle("d-none", summary.active_records > 0 || summary.total_monitored_ports > 0);
+
+    if (!filtersPopulated) {
+      const regSel = document.getElementById("fRegion");
+      (summary.regions || []).forEach(v => regSel.insertAdjacentHTML("beforeend", `<option value="${PortPulse.esc(v)}">${PortPulse.esc(v)}</option>`));
+      const ctrySel = document.getElementById("fCountry");
+      (summary.countries || []).forEach(v => ctrySel.insertAdjacentHTML("beforeend", `<option value="${PortPulse.esc(v)}">${PortPulse.esc(v)}</option>`));
+      filtersPopulated = true;
+    }
+
+    // 1. Daily trends
+    PortPulse.renderChart("chartDailyTrends", {
+      type: "line",
+      data: {
+        labels: (trends.daily || []).map(x => x.activity_date),
+        datasets: [{
+          label: "Daily Port Calls",
+          data: (trends.daily || []).map(x => x.port_calls),
+          borderColor: "#0ea5e9",
+          backgroundColor: "rgba(14,165,233,0.12)",
+          fill: true,
+          tension: 0.25,
+          pointRadius: 1.5,
+        }],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    // 2. Region doughnut
+    const regs = trends.by_region || [];
+    PortPulse.renderChart("chartRegion", {
+      type: "doughnut",
+      data: {
+        labels: regs.map(x => x.region || x.country || "Unclassified"),
+        datasets: [{
+          data: regs.map(x => x.port_calls),
+          backgroundColor: ["#0284c7", "#14b8a6", "#0f294a", "#38bdf8", "#f59e0b", "#6366f1", "#64748b"],
+        }],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    // 3. Monthly
+    const mons = trends.monthly || [];
+    PortPulse.renderChart("chartMonthly", {
+      type: "bar",
+      data: {
+        labels: mons.map(x => x.ym),
+        datasets: [{ label: "Monthly Port Calls", data: mons.map(x => x.port_calls), backgroundColor: "#0a1f38" }],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    // 4. Import vs Export
+    PortPulse.renderChart("chartImpExp", {
+      type: "bar",
+      data: {
+        labels: mons.map(x => x.ym),
+        datasets: [
+          { label: "Import Estimate (t)", data: mons.map(x => x.import_tons), backgroundColor: "#0ea5e9" },
+          { label: "Export Estimate (t)", data: mons.map(x => x.export_tons), backgroundColor: "#14b8a6" },
+        ],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    // 5. Top 10 Ports
+    const top10 = (topPorts.ports || []).slice(0, 10);
+    PortPulse.renderChart("chartTop10", {
+      type: "bar",
+      data: {
+        labels: top10.map(x => x.port_name),
+        datasets: [{ label: "Port Calls", data: top10.map(x => x.total_port_calls), backgroundColor: "#0284c7" }],
+      },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+
+    // 6. Performance CPPI Top 10
+    const perfTop = (perf.top_ports || []).slice(0, 10);
+    PortPulse.renderChart("chartPerfComp", {
+      type: "bar",
+      data: {
+        labels: perfTop.map(x => x.port_name),
+        datasets: [{ label: "Latest CPPI Score", data: perfTop.map(x => x.latest_cppi_score), backgroundColor: "#14b8a6" }],
+      },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+
+    // 7. Chokepoints
+    const chTop = (choke.ranking || []).slice(0, 10);
+    PortPulse.renderChart("chartChokeComp", {
+      type: "bar",
+      data: {
+        labels: chTop.map(x => x.chokepoint_name),
+        datasets: [{ label: "Transit Calls", data: chTop.map(x => x.total_transits), backgroundColor: "#0f294a" }],
+      },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", loadDashboard);
+</script>
+{% endblock %}

@@ -1,0 +1,103 @@
+{% extends "layouts/base.html" %}
+{% block title %}Maritime Intelligence Reports{% endblock %}
+{% block page_heading %}Maritime Intelligence Reports (PDF, CSV, Excel){% endblock %}
+
+{% block content %}
+<div class="pp-card p-3 mb-4">
+  <h6 class="fw-bold mb-3">Generate Downloadable Analytical Report</h6>
+  <form id="reportForm" class="row g-2 align-items-end">
+    <div class="col-md-4">
+      <label class="form-label small fw-semibold mb-1">Report Type</label>
+      <select id="rptType" class="form-select form-select-sm"></select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold mb-1">Format</label>
+      <select id="rptFormat" class="form-select form-select-sm">
+        <option value="pdf">PDF (with Chart & Tables)</option>
+        <option value="xlsx">Excel (.xlsx)</option>
+        <option value="csv">CSV (.csv)</option>
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold mb-1">Start Date</label>
+      <input type="date" id="rptStart" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold mb-1">End Date</label>
+      <input type="date" id="rptEnd" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-2">
+      <button type="submit" class="btn btn-maritime btn-sm w-100">Generate Report</button>
+    </div>
+  </form>
+</div>
+
+<div class="pp-card p-3">
+  <h6 class="fw-bold mb-2">Generated Reports Archive</h6>
+  <div class="table-responsive">
+    <table id="reportsTable" class="table table-sm table-hover align-middle w-100">
+      <thead class="table-light">
+        <tr><th>Report Title</th><th>Format</th><th>Data Source</th><th>Records</th><th>Size</th><th>Generated At</th><th>Download</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let typesPopulated = false;
+
+async function loadReports() {
+  try {
+    const res = await PortPulse.api("/api/reports");
+    if (!typesPopulated) {
+      const sel = document.getElementById("rptType");
+      Object.entries(res.report_types || {}).forEach(([k, v]) => {
+        sel.insertAdjacentHTML("beforeend", `<option value="${PortPulse.esc(k)}">${PortPulse.esc(v)}</option>`);
+      });
+      typesPopulated = true;
+    }
+
+    if ($.fn.DataTable.isDataTable("#reportsTable")) $("#reportsTable").DataTable().destroy();
+    document.querySelector("#reportsTable tbody").innerHTML = (res.reports || []).map(r => `
+      <tr>
+        <td class="fw-semibold">${PortPulse.esc(r.title)}</td>
+        <td><span class="badge bg-info text-dark text-uppercase">${PortPulse.esc(r.export_format)}</span></td>
+        <td class="small text-muted">${PortPulse.esc(r.data_source_summary || '')}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.record_count)}</td>
+        <td class="tabular-nums">${PortPulse.fmtBytes(r.file_size_bytes)}</td>
+        <td class="small">${PortPulse.esc(r.generated_at || '')}</td>
+        <td><a class="btn btn-sm btn-outline-primary py-0 px-2" href="/api/reports/${r.id}/download">Download</a></td>
+      </tr>`).join("");
+    PortPulse.initDataTable("reportsTable");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.getElementById("reportForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const res = await PortPulse.api("/api/reports/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        report_type: document.getElementById("rptType").value,
+        export_format: document.getElementById("rptFormat").value,
+        filters: {
+          start_date: document.getElementById("rptStart").value,
+          end_date: document.getElementById("rptEnd").value,
+        },
+      }),
+    });
+    PortPulse.notify(res.message, "success");
+    loadReports();
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+});
+
+document.addEventListener("DOMContentLoaded", loadReports);
+</script>
+{% endblock %}

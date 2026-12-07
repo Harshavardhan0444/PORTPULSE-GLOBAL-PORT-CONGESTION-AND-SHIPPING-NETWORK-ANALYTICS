@@ -1,0 +1,80 @@
+{% extends "layouts/base.html" %}
+{% block title %}User Profile{% endblock %}
+{% block page_heading %}User Profile & Session{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="pp-card p-4">
+      <h5 class="fw-bold mb-3">Profile Details</h5>
+      <form id="profileForm">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Username</label>
+            <input type="text" class="form-control" value="{{ current_user.username }}" disabled />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Role</label>
+            <input type="text" class="form-control text-uppercase" value="{{ current_user.role }}" disabled />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Full Name</label>
+            <input type="text" class="form-control" id="profFullName" value="{{ current_user.full_name }}" required />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Organization</label>
+            <input type="text" class="form-control" id="profOrg" value="{{ current_user.organization or '' }}" />
+          </div>
+          <hr class="my-2" />
+          <div class="col-12">
+            <h6 class="fw-bold small text-muted text-uppercase">Optional Password Change</h6>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Current Password</label>
+            <input type="password" class="form-control" id="profCurrPwd" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">New Password</label>
+            <input type="password" class="form-control" id="profNewPwd" minlength="8" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-maritime mt-4">Save Profile Changes</button>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="pp-card p-4">
+      <h5 class="fw-bold mb-3">Account Summary</h5>
+      <ul class="list-group list-group-flush small">
+        <li class="list-group-item d-flex justify-content-between"><span>Email</span><strong>{{ current_user.email }}</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Status</span><span class="badge bg-success">Active</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Last Login</span><span>{{ current_user.last_login or 'Current Session' }}</span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.getElementById("profileForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const res = await PortPulse.api("/api/auth/profile", {
+      method: "PUT",
+      body: JSON.stringify({
+        full_name: document.getElementById("profFullName").value,
+        organization: document.getElementById("profOrg").value,
+        current_password: document.getElementById("profCurrPwd").value || undefined,
+        new_password: document.getElementById("profNewPwd").value || undefined,
+      }),
+    });
+    PortPulse.notify(res.message, "success");
+    document.getElementById("profCurrPwd").value = "";
+    document.getElementById("profNewPwd").value = "";
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+});
+</script>
+{% endblock %}

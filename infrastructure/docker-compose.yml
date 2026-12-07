@@ -1,0 +1,61 @@
+version: "3.9"
+
+# Optional Docker Compose stack for PortPulse with MySQL, Apache Spark, Hadoop HDFS, and Hive Metastore.
+# For local Windows development without Docker, PortPulse runs directly using local MySQL 8.0 and Spark local[*] mode.
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: portpulse-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-portpulse_root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-portpulse}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ../sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  namenode:
+    image: apache/hadoop:3.3.6
+    container_name: portpulse-namenode
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    environment:
+      - HADOOP_HOME=/opt/hadoop
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - hdfs_namenode:/tmp/hadoop-root/dfs/name
+
+  datanode:
+    image: apache/hadoop:3.3.6
+    container_name: portpulse-datanode
+    command: ["hdfs", "datanode"]
+    depends_on:
+      - namenode
+    volumes:
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - hdfs_datanode:/tmp/hadoop-root/dfs/data
+
+  spark-master:
+    image: apache/spark:3.5.3
+    container_name: portpulse-spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+    ports:
+      - "7077:7077"
+      - "8080:8080"
+
+  spark-worker:
+    image: apache/spark:3.5.3
+    container_name: portpulse-spark-worker
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    depends_on:
+      - spark-master
+
+volumes:
+  mysql_data:
+  hdfs_namenode:
+  hdfs_datanode:

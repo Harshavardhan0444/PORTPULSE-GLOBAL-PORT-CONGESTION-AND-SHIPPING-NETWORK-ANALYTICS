@@ -1,0 +1,123 @@
+{% extends "layouts/base.html" %}
+{% block title %}Big Data Processing Centre{% endblock %}
+{% block page_heading %}Big Data Processing Centre (PySpark & Spark SQL){% endblock %}
+
+{% block content %}
+<div class="hero-banner d-flex flex-wrap justify-content-between align-items-center gap-3">
+  <div>
+    <h5 class="fw-bold mb-1">Distributed Ingestion, Cleaning & Parquet Pipeline</h5>
+    <div class="small" style="color: #bae6fd;" id="envDetailsLine">Inspecting Spark / HDFS / Hive services...</div>
+  </div>
+  <div class="d-flex gap-2 align-items-center">
+    <select id="procDatasetSelect" class="form-select form-select-sm" style="min-width: 240px;">
+      <option value="">Process All Genuine Datasets</option>
+    </select>
+    <button class="btn btn-info btn-sm fw-bold" id="runSparkBtn" onclick="runPipeline()">
+      <i class="bi bi-play-fill me-1"></i>Start PySpark Job
+    </button>
+  </div>
+</div>
+
+<div class="pp-card p-3 mb-3">
+  <h6 class="fw-bold mb-2">Processing Job Execution History</h6>
+  <div class="table-responsive">
+    <table id="jobsTable" class="table table-sm table-hover align-middle w-100">
+      <thead class="table-light">
+        <tr>
+          <th>Job ID</th><th>Dataset</th><th>Mode</th><th>Start Time</th><th>End Time</th><th>Input</th><th>Output</th><th>Rejected</th><th>Dups</th><th>Status</th><th>Logs</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="pp-card p-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h6 class="fw-bold mb-0">Live Spark Execution Logs <span class="text-muted small" id="logJobTitle"></span></h6>
+  </div>
+  <div class="log-console" id="logConsole">Select a job above to inspect detailed PySpark & Spark SQL execution logs.</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadProcessingPage() {
+  try {
+    const [env, dsRes, jobsRes] = await Promise.all([
+      PortPulse.api("/api/processing/environment"),
+      PortPulse.api("/api/datasets"),
+      PortPulse.api("/api/processing/jobs"),
+    ]);
+
+    document.getElementById("envDetailsLine").innerHTML =
+      `Execution Mode: <strong>${PortPulse.esc(env.execution_mode)}</strong> (${PortPulse.esc(env.spark_master)}) &middot; ` +
+      `HDFS: <strong>${env.hdfs.available ? 'Connected' : env.hdfs.mode}</strong> &middot; ` +
+      `Hive: <strong>${env.hive.available ? 'Connected' : 'Local Spark SQL Views'}</strong>`;
+
+    const sel = document.getElementById("procDatasetSelect");
+    const curr = sel.value;
+    sel.innerHTML = `<option value="">Process All Genuine Datasets</option>` +
+      (dsRes.datasets || []).map(d => `<option value="${d.id}">${PortPulse.esc(d.name)} (${PortPulse.fmtNum(d.row_count)} rows)</option>`).join("");
+    if (curr) sel.value = curr;
+
+    if ($.fn.DataTable.isDataTable("#jobsTable")) $("#jobsTable").DataTable().destroy();
+    document.querySelector("#jobsTable tbody").innerHTML = (jobsRes.jobs || []).map(j => `
+      <tr>
+        <td><code>${PortPulse.esc(j.job_uid)}</code></td>
+        <td class="fw-semibold">${PortPulse.esc(j.dataset_name)}</td>
+        <td><span class="badge bg-light text-dark border">${PortPulse.esc(j.execution_mode)}</span></td>
+        <td class="small">${PortPulse.esc(j.started_at || '')}</td>
+        <td class="small">${PortPulse.esc(j.completed_at || '—')}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(j.input_row_count)}</td>
+        <td class="tabular-nums fw-bold">${PortPulse.fmtNum(j.output_row_count)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(j.rejected_row_count)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(j.duplicate_row_count)}</td>
+        <td><span class="badge ${j.status === 'completed' ? 'bg-success' : (j.status === 'failed' ? 'bg-danger' : 'bg-warning text-dark')}">${PortPulse.esc(j.status)}</span></td>
+        <td><button class="btn btn-sm btn-outline-info py-0 px-2" onclick="viewLogs(${j.id}, '${PortPulse.esc(j.job_uid)}')">Logs</button></td>
+      </tr>`).join("");
+    PortPulse.initDataTable("jobsTable");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+async function runPipeline() {
+  const btn = document.getElementById("runSparkBtn");
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Running Spark...`;
+  const dsId = document.getElementById("procDatasetSelect").value || null;
+  try {
+    const res = await PortPulse.api("/api/processing/run", {
+      method: "POST",
+      body: JSON.stringify({ dataset_id: dsId ? Number(dsId) : null }),
+    });
+    PortPulse.notify(res.message, "success");
+    await loadProcessingPage();
+    if (res.jobs && res.jobs.length > 0) {
+      viewLogs(res.jobs[0].id, res.jobs[0].job_uid);
+    }
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<i class="bi bi-play-fill me-1"></i>Start PySpark Job`;
+  }
+}
+
+async function viewLogs(jobId, uid) {
+  try {
+    const res = await PortPulse.api(`/api/processing/jobs/${jobId}/logs`);
+    document.getElementById("logJobTitle").textContent = `(${uid})`;
+    const consoleEl = document.getElementById("logConsole");
+    consoleEl.innerHTML = (res.logs || []).map(l =>
+      `<div>[${PortPulse.esc(l.logged_at)}] <span class="text-info">[${PortPulse.esc(l.stage)}]</span> <strong>${PortPulse.esc(l.level)}</strong>: ${PortPulse.esc(l.message)}</div>`
+    ).join("") || "No logs recorded for this job.";
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", loadProcessingPage);
+</script>
+{% endblock %}

@@ -1,0 +1,5 @@
+date,port_id,port_name,country,iso3,portcalls,import,export
+2026-01-01,SYNTH_PORT_01,Synthetic Demo Harbor A,DemoLand,DMO,14,42000,38500
+2026-01-02,SYNTH_PORT_01,Synthetic Demo Harbor A,DemoLand,DMO,19,51000,40200
+2026-01-01,SYNTH_PORT_02,Synthetic Demo Harbor B,DemoLand,DMO,9,21500,19800
+2026-01-02,SYNTH_PORT_02,Synthetic Demo Harbor B,DemoLand,DMO,11,24000,22100

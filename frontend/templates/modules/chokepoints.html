@@ -1,0 +1,158 @@
+{% extends "layouts/base.html" %}
+{% block title %}Maritime Chokepoint Observatory{% endblock %}
+{% block page_heading %}Maritime Chokepoint Observatory{% endblock %}
+
+{% block content %}
+<div class="pp-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">Chokepoint</label>
+      <select id="chkSelect" class="form-select form-select-sm"><option value="">All Verified Chokepoints</option></select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">Start Date</label>
+      <input type="date" id="chkStart" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">End Date</label>
+      <input type="date" id="chkEnd" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-3">
+      <button class="btn btn-maritime btn-sm w-100" onclick="loadChokepoints()">Analyze Transits</button>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="pp-card p-3">
+      <h6 class="fw-bold mb-2">Verified Strategic Chokepoint Locations</h6>
+      <div id="chokeMap" class="map-container" style="height: 360px;"></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Chokepoint Transit Activity Ranking</h6>
+      <div class="chart-box-tall"><canvas id="chartChokeRank"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="pp-card p-3"><h6 class="fw-bold mb-2">Daily Chokepoint Transits by Vessel Type</h6><div class="chart-box"><canvas id="chartChokeDaily"></canvas></div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="pp-card p-3"><h6 class="fw-bold mb-2">Monthly Transit Volume & Capacity</h6><div class="chart-box"><canvas id="chartChokeMonthly"></canvas></div></div>
+  </div>
+</div>
+
+<div class="pp-card p-3">
+  <h6 class="fw-bold mb-2">Chokepoint Transit Summary</h6>
+  <div class="table-responsive">
+    <table id="chokeTable" class="table table-sm table-hover w-100">
+      <thead class="table-light">
+        <tr><th>Chokepoint</th><th>Total Transits</th><th>Avg Daily Transits</th><th>Container</th><th>Tanker</th><th>Dry Bulk</th><th>Total Capacity</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let chkMap, chkLayer, chkOptsLoaded = false;
+
+function initChokeMap() {
+  chkMap = L.map("chokeMap", { worldCopyJump: true }).setView([20, 30], 2);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors",
+    maxZoom: 18,
+  }).addTo(chkMap);
+  chkLayer = L.layerGroup().addTo(chkMap);
+}
+
+async function loadChokepoints() {
+  const p = new URLSearchParams();
+  if (document.getElementById("chkSelect").value) p.set("chokepoint_id", document.getElementById("chkSelect").value);
+  if (document.getElementById("chkStart").value) p.set("start_date", document.getElementById("chkStart").value);
+  if (document.getElementById("chkEnd").value) p.set("end_date", document.getElementById("chkEnd").value);
+
+  try {
+    const [res, mapRes] = await Promise.all([
+      PortPulse.api(`/api/analytics/chokepoints?${p.toString()}`),
+      PortPulse.api("/api/map/chokepoints"),
+    ]);
+
+    const ranking = res.ranking || [];
+    if (!chkOptsLoaded) {
+      const sel = document.getElementById("chkSelect");
+      (mapRes.chokepoints || []).forEach(c => sel.insertAdjacentHTML("beforeend", `<option value="${PortPulse.esc(c.port_id)}">${PortPulse.esc(c.port_name)}</option>`));
+      chkOptsLoaded = true;
+    }
+
+    chkLayer.clearLayers();
+    (mapRes.chokepoints || []).forEach(c => {
+      L.circleMarker([c.latitude, c.longitude], {
+        radius: 8, color: "#0f294a", fillColor: "#f59e0b", fillOpacity: 0.88, weight: 2,
+      }).bindPopup(`<strong>${PortPulse.esc(c.port_name)}</strong><br/>${PortPulse.esc(c.continent || '')}`).addTo(chkLayer);
+    });
+
+    const top = ranking.slice(0, 12);
+    PortPulse.renderChart("chartChokeRank", {
+      type: "bar",
+      data: {
+        labels: top.map(x => x.chokepoint_name),
+        datasets: [{ label: "Total Transits", data: top.map(x => x.total_transits), backgroundColor: "#0284c7" }],
+      },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+
+    const daily = res.daily_trends || [];
+    PortPulse.renderChart("chartChokeDaily", {
+      type: "line",
+      data: {
+        labels: daily.map(x => x.activity_date),
+        datasets: [
+          { label: "Total", data: daily.map(x => x.total_transits), borderColor: "#0a1f38", pointRadius: 1 },
+          { label: "Tanker", data: daily.map(x => x.tanker), borderColor: "#f59e0b", pointRadius: 1 },
+          { label: "Container", data: daily.map(x => x.container), borderColor: "#0ea5e9", pointRadius: 1 },
+        ],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    const mon = res.monthly_trends || [];
+    PortPulse.renderChart("chartChokeMonthly", {
+      type: "bar",
+      data: {
+        labels: mon.map(x => x.ym),
+        datasets: [{ label: "Monthly Transits", data: mon.map(x => x.total_transits), backgroundColor: "#14b8a6" }],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    if ($.fn.DataTable.isDataTable("#chokeTable")) $("#chokeTable").DataTable().destroy();
+    document.querySelector("#chokeTable tbody").innerHTML = ranking.map(r => `
+      <tr>
+        <td class="fw-semibold">${PortPulse.esc(r.chokepoint_name)}</td>
+        <td class="tabular-nums fw-bold">${PortPulse.fmtNum(r.total_transits)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.avg_daily_transits, 1)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.container_transits)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.tanker_transits)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.dry_bulk_transits)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(r.total_capacity, 0)}</td>
+      </tr>`).join("");
+    PortPulse.initDataTable("chokeTable");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  initChokeMap();
+  loadChokepoints();
+});
+</script>
+{% endblock %}

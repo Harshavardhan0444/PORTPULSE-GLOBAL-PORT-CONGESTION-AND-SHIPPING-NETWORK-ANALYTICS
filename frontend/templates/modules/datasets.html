@@ -1,0 +1,215 @@
+{% extends "layouts/base.html" %}
+{% block title %}Dataset Management Centre{% endblock %}
+{% block page_heading %}Dataset Management & Real-World Ingestion Centre{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <!-- Manual Upload -->
+  <div class="col-lg-6">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2"><i class="bi bi-cloud-upload me-2 text-primary"></i>Upload Dataset (CSV, Excel, JSON, Parquet)</h6>
+      <form id="uploadForm" enctype="multipart/form-data">
+        <div class="row g-2">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">Dataset Name</label>
+            <input type="text" name="name" class="form-control form-control-sm" required placeholder="e.g. Custom Port Calls 2025" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">Data Category</label>
+            <select name="category" class="form-select form-select-sm">
+              <option value="daily_port_activity">Daily Port Activity</option>
+              <option value="port_performance">Port Performance (CPPI)</option>
+              <option value="chokepoint_activity">Chokepoint Activity</option>
+              <option value="shipping_connectivity">Shipping Connectivity</option>
+              <option value="port_reference">Port Reference</option>
+              <option value="geographic_port_location">Geographic Port Location</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">Source Attribution</label>
+            <input type="text" name="source_label" class="form-control form-control-sm" value="Manual CSV/File Upload" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">File</label>
+            <input type="file" name="file" class="form-control form-control-sm" accept=".csv,.xlsx,.xls,.json,.geojson,.parquet" required />
+          </div>
+          <div class="col-12 d-flex justify-content-between align-items-center mt-2">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="is_synthetic" id="isSyntheticCheck" />
+              <label class="form-check-label small" for="isSyntheticCheck">Label as Synthetic Demonstration Data</label>
+            </div>
+            <button type="submit" class="btn btn-maritime btn-sm">Upload & Profile</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- External Real-World Collectors -->
+  <div class="col-lg-6">
+    <div class="pp-card p-3 h-100">
+      <h6 class="fw-bold mb-2"><i class="bi bi-globe me-2 text-info"></i>Collect Official External Maritime Sources</h6>
+      <p class="small text-muted mb-2">Fetch verified datasets directly into <code>datasets/raw/</code> with provenance metadata.</p>
+      <div class="row g-2" id="sourceButtonsBox"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Datasets Registry -->
+<div class="pp-card p-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h6 class="fw-bold mb-0">Registered Datasets & Quality Profiles</h6>
+    <a href="/processing" class="btn btn-outline-primary btn-sm"><i class="bi bi-cpu me-1"></i>Process in Spark</a>
+  </div>
+  <div class="table-responsive">
+    <table id="dsTable" class="table table-sm table-hover align-middle w-100">
+      <thead class="table-light">
+        <tr>
+          <th>Name & Source</th><th>Category</th><th>Format</th><th>Rows</th><th>Cols</th><th>Missing</th><th>Duplicates</th><th>Origin Type</th><th>Status</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Preview Modal -->
+<div class="modal fade" id="previewModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold" id="previewTitle">Dataset Preview</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="previewSchemaMeta" class="small mb-3"></div>
+        <div class="table-responsive"><table class="table table-sm table-bordered small" id="previewDataTable"></table></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadSources() {
+  try {
+    const res = await PortPulse.api("/api/sources");
+    const box = document.getElementById("sourceButtonsBox");
+    box.innerHTML = (res.sources || []).map(s => `
+      <div class="col-md-6">
+        <div class="border rounded p-2 d-flex justify-content-between align-items-center bg-light">
+          <div class="small pe-2">
+            <div class="fw-semibold text-truncate" style="max-width:190px" title="${PortPulse.esc(s.source_name)}">${PortPulse.esc(s.source_name)}</div>
+            <div class="text-muted" style="font-size:11px">${PortPulse.esc(s.provider)}</div>
+          </div>
+          <button class="btn btn-sm btn-outline-primary" onclick="importSource('${PortPulse.esc(s.source_code)}', this)">Sync</button>
+        </div>
+      </div>`).join("");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+async function importSource(code, btn) {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Syncing...";
+  try {
+    const res = await PortPulse.api("/api/sources/import", {
+      method: "POST",
+      body: JSON.stringify({ source_code: code, max_records: 5000 }),
+    });
+    PortPulse.notify(res.message, "success");
+    loadDatasets();
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+async function loadDatasets() {
+  try {
+    const res = await PortPulse.api("/api/datasets");
+    if ($.fn.DataTable.isDataTable("#dsTable")) $("#dsTable").DataTable().destroy();
+    document.querySelector("#dsTable tbody").innerHTML = (res.datasets || []).map(d => `
+      <tr>
+        <td>
+          <div class="fw-semibold">${PortPulse.esc(d.name)}</div>
+          <div class="text-muted" style="font-size:11px">${PortPulse.esc(d.source_label)} &middot; ${PortPulse.fmtBytes(d.file_size_bytes)} &middot; ${PortPulse.esc(d.imported_at || '')}</div>
+        </td>
+        <td><span class="badge bg-light text-dark border">${PortPulse.esc(d.category)}</span></td>
+        <td class="text-uppercase small">${PortPulse.esc(d.file_format)}</td>
+        <td class="tabular-nums fw-semibold">${PortPulse.fmtNum(d.row_count)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(d.column_count)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(d.missing_value_count)}</td>
+        <td class="tabular-nums">${PortPulse.fmtNum(d.duplicate_row_count)}</td>
+        <td>${d.is_synthetic ? '<span class="badge badge-synthetic">Synthetic Demo</span>' : '<span class="badge badge-genuine">Genuine</span>'}</td>
+        <td><span class="badge ${d.status === 'processed' ? 'bg-success' : (d.status === 'failed' ? 'bg-danger' : 'bg-secondary')}">${PortPulse.esc(d.status)}</span></td>
+        <td class="text-nowrap">
+          <button class="btn btn-xs btn-outline-info btn-sm py-0 px-2" onclick="previewDs(${d.id}, '${PortPulse.esc(d.name)}')">Preview</button>
+          <a class="btn btn-xs btn-outline-secondary btn-sm py-0 px-2" href="/api/datasets/${d.id}/download">DL</a>
+          <button class="btn btn-xs btn-outline-danger btn-sm py-0 px-2" onclick="deleteDs(${d.id})">Del</button>
+        </td>
+      </tr>`).join("");
+    PortPulse.initDataTable("dsTable");
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+async function previewDs(id, name) {
+  try {
+    const [detail, prev] = await Promise.all([
+      PortPulse.api(`/api/datasets/${id}`),
+      PortPulse.api(`/api/datasets/${id}/preview?limit=25`),
+    ]);
+    document.getElementById("previewTitle").textContent = `Preview: ${name}`;
+    const dtypes = (detail.dataset.schema_json && detail.dataset.schema_json.dtypes) || {};
+    document.getElementById("previewSchemaMeta").innerHTML = `<strong>Column Types:</strong> ` +
+      Object.entries(dtypes).map(([k, v]) => `<span class="badge bg-light text-dark border me-1">${PortPulse.esc(k)}: ${PortPulse.esc(v)}</span>`).join("");
+
+    const cols = prev.columns || [];
+    const rows = prev.rows || [];
+    document.getElementById("previewDataTable").innerHTML = `
+      <thead class="table-light"><tr>${cols.map(c => `<th>${PortPulse.esc(c)}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${PortPulse.esc(r[c] ?? '')}</td>`).join("")}</tr>`).join("")}</tbody>`;
+    new bootstrap.Modal(document.getElementById("previewModal")).show();
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+async function deleteDs(id) {
+  if (!confirm("Delete this dataset record?")) return;
+  try {
+    const res = await PortPulse.api(`/api/datasets/${id}`, { method: "DELETE" });
+    PortPulse.notify(res.message, "success");
+    loadDatasets();
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await PortPulse.api("/api/datasets/upload", { method: "POST", body: fd });
+    PortPulse.notify(res.message, "success");
+    e.target.reset();
+    loadDatasets();
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+});
+
+document.addEventListener("DOMContentLoaded", () => {
+  loadSources();
+  loadDatasets();
+});
+</script>
+{% endblock %}

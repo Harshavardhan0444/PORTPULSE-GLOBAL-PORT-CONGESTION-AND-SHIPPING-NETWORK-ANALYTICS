@@ -1,0 +1,110 @@
+{% extends "layouts/base.html" %}
+{% block title %}Import & Export Analytics{% endblock %}
+{% block page_heading %}Import and Export Trade Estimates{% endblock %}
+
+{% block content %}
+<div class="alert alert-warning small py-2 mb-3">
+  <i class="bi bi-exclamation-circle me-1"></i>
+  <strong>Estimate Notice:</strong> All import and export figures are AIS-derived maritime shipment estimates (metric tons) from IMF PortWatch, not verified customs declarations or exact cargo manifests.
+</div>
+
+<div class="pp-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Start Date</label><input type="date" id="ieStart" class="form-control form-control-sm" /></div>
+    <div class="col-md-3"><label class="form-label small fw-semibold mb-1">End Date</label><input type="date" id="ieEnd" class="form-control form-control-sm" /></div>
+    <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Country</label><input type="text" id="ieCountry" class="form-control form-control-sm" placeholder="Optional country filter" /></div>
+    <div class="col-md-2"><button class="btn btn-maritime btn-sm w-100" onclick="loadImpExp()">Apply</button></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-4"><div class="pp-card kpi-card"><div class="kpi-label">Total Import Estimate (t)</div><div class="kpi-value tabular-nums" id="ieTotalImp">—</div></div></div>
+  <div class="col-md-4"><div class="pp-card kpi-card"><div class="kpi-label">Total Export Estimate (t)</div><div class="kpi-value tabular-nums" id="ieTotalExp">—</div></div></div>
+  <div class="col-md-4"><div class="pp-card kpi-card"><div class="kpi-label">Net Maritime Balance Estimate (t)</div><div class="kpi-value tabular-nums" id="ieNet">—</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7"><div class="pp-card p-3"><h6 class="fw-bold mb-2">Monthly Import vs Export Estimates</h6><div class="chart-box"><canvas id="chartIeMonthly"></canvas></div></div></div>
+  <div class="col-lg-5"><div class="pp-card p-3"><h6 class="fw-bold mb-2">Vessel Category Trade Breakdown</h6><div class="chart-box"><canvas id="chartIeVessel"></canvas></div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6"><div class="pp-card p-3"><h6 class="fw-bold mb-2">Port-Wise Trade Estimates (Top 20)</h6><div class="chart-box"><canvas id="chartIePort"></canvas></div></div></div>
+  <div class="col-lg-6"><div class="pp-card p-3"><h6 class="fw-bold mb-2">Country-Wise Trade Estimates (Top 20)</h6><div class="chart-box"><canvas id="chartIeCountry"></canvas></div></div></div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadImpExp() {
+  const p = new URLSearchParams();
+  if (document.getElementById("ieStart").value) p.set("start_date", document.getElementById("ieStart").value);
+  if (document.getElementById("ieEnd").value) p.set("end_date", document.getElementById("ieEnd").value);
+  if (document.getElementById("ieCountry").value.trim()) p.set("country", document.getElementById("ieCountry").value.trim());
+
+  try {
+    const res = await PortPulse.api(`/api/analytics/import-export?${p.toString()}`);
+    const t = res.totals || {};
+    document.getElementById("ieTotalImp").textContent = PortPulse.fmtNum(t.total_import_estimate, 0);
+    document.getElementById("ieTotalExp").textContent = PortPulse.fmtNum(t.total_export_estimate, 0);
+    document.getElementById("ieNet").textContent = PortPulse.fmtNum(t.net_balance_estimate, 0);
+
+    const m = res.monthly || [];
+    PortPulse.renderChart("chartIeMonthly", {
+      type: "line",
+      data: {
+        labels: m.map(x => x.ym),
+        datasets: [
+          { label: "Import Est (t)", data: m.map(x => x.import_tons), borderColor: "#0ea5e9", tension: 0.25 },
+          { label: "Export Est (t)", data: m.map(x => x.export_tons), borderColor: "#14b8a6", tension: 0.25 },
+        ],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    const vc = res.by_vessel_category || [];
+    PortPulse.renderChart("chartIeVessel", {
+      type: "bar",
+      data: {
+        labels: vc.map(x => x.category),
+        datasets: [
+          { label: "Import Est", data: vc.map(x => x.import_estimate), backgroundColor: "#0284c7" },
+          { label: "Export Est", data: vc.map(x => x.export_estimate), backgroundColor: "#14b8a6" },
+        ],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+
+    const bp = (res.by_port || []).slice(0, 12);
+    PortPulse.renderChart("chartIePort", {
+      type: "bar",
+      data: {
+        labels: bp.map(x => x.port_name),
+        datasets: [
+          { label: "Import Est", data: bp.map(x => x.import_tons), backgroundColor: "#0ea5e9" },
+          { label: "Export Est", data: bp.map(x => x.export_tons), backgroundColor: "#0f294a" },
+        ],
+      },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+
+    const bc = (res.by_country || []).slice(0, 12);
+    PortPulse.renderChart("chartIeCountry", {
+      type: "bar",
+      data: {
+        labels: bc.map(x => x.country),
+        datasets: [
+          { label: "Import Est", data: bc.map(x => x.import_tons), backgroundColor: "#38bdf8" },
+          { label: "Export Est", data: bc.map(x => x.export_tons), backgroundColor: "#14b8a6" },
+        ],
+      },
+      options: { indexAxis: "y", responsive: true, maintainAspectRatio: false },
+    });
+  } catch (err) {
+    PortPulse.notify(err.message, "danger");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", loadImpExp);
+</script>
+{% endblock %}
